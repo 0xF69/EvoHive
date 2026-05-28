@@ -6,9 +6,8 @@
 
 import asyncio
 import math
-import random
 from evohive.models import Solution
-from evohive.engine.pairwise_judge import pairwise_compare, _elo_expected, _elo_update
+from evohive.engine.pairwise_judge import apply_pairwise_result_to_elo, pairwise_jury_compare
 
 
 async def run_swiss_tournament(
@@ -51,9 +50,15 @@ async def run_swiss_tournament(
 
     sem = asyncio.Semaphore(20)
 
-    async def compare_with_limit(sol_a, sol_b, model):
+    async def compare_with_limit(sol_a, sol_b):
         async with sem:
-            return await pairwise_compare(sol_a, sol_b, problem, model, dimensions_text)
+            return await pairwise_jury_compare(
+                sol_a,
+                sol_b,
+                problem,
+                judge_models,
+                dimensions_text,
+            )
 
     for round_num in range(max_rounds):
         # Sort by rating (descending)
@@ -98,9 +103,7 @@ async def run_swiss_tournament(
         # Run all pairs for this round with each judge (concurrent)
         tasks = []
         for sol_a, sol_b in pairs:
-            # Use one random judge per pair per round for efficiency
-            model = random.choice(judge_models)
-            tasks.append(compare_with_limit(sol_a, sol_b, model))
+            tasks.append(compare_with_limit(sol_a, sol_b))
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -109,17 +112,7 @@ async def run_swiss_tournament(
             if isinstance(result, Exception) or not isinstance(result, dict):
                 continue
 
-            winner_id = result["winner_id"]
-            loser_id = result["loser_id"]
-
-            if winner_id not in ratings or loser_id not in ratings:
-                continue
-
-            expected_w = _elo_expected(ratings[winner_id], ratings[loser_id])
-            expected_l = _elo_expected(ratings[loser_id], ratings[winner_id])
-
-            ratings[winner_id] = _elo_update(ratings[winner_id], expected_w, 1.0)
-            ratings[loser_id] = _elo_update(ratings[loser_id], expected_l, 0.0)
+            apply_pairwise_result_to_elo(ratings, result)
 
         # Emit round progress
         if on_progress:

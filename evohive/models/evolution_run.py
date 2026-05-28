@@ -58,6 +58,10 @@ class EvolutionConfig(BaseModel):
     embedding_model: str = "text-embedding-3-small"  # Embedding model
     enable_web_search: bool = True  # Enable web search context
     enable_swiss_tournament: bool = True  # Use Swiss tournament instead of full pairwise
+    # Adaptive role planning
+    enable_role_planning: bool = False
+    role_planner_model: str = ""
+    role_memory_path: str = "evohive_role_memory.jsonl"
     # v3.1 Adaptive parameter control
     enable_adaptive: bool = True  # Enable adaptive mutation/survival rate adjustment
     # Executable fitness verification
@@ -109,4 +113,6 @@ class EvolutionRun(BaseModel):
     lineage_graph: dict = {}  # Solution ancestry graph for replay and audit
     verification_report: dict = {}  # Claim-level verification scaffold for the final answer
     claim_verification_report: dict = {}  # Claim verification loop results
+    safety_gate: dict = {}  # Final answer trust gate built from verification signals
+    role_plan: dict = {}  # Adaptive role allocation used to generate Thinkers
     answer_graph: dict = {}  # Render-ready graph combining lineage, final answer, and claims

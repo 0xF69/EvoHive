@@ -19,3 +19,9 @@ from .adaptive import AdaptiveController
 from .persistence import save_run_result, load_run_result, format_markdown_report, list_previous_runs
 from .checkpoint import save_checkpoint, load_checkpoint, list_checkpoints, cleanup_checkpoints
 from .executable_fitness import evaluate_executable_fitness, has_executable_content
+from .router import route_problem
+from .safety_gate import build_safety_gate
+from .benchmark import run_benchmark, load_benchmark_dataset, summarize_benchmark_results
+from .role_planner import plan_roles, validate_role_plan, build_thinkers_from_role_plan
+from .role_memory import append_role_memory, find_similar_role_plans
+from .self_audit import run_self_audit

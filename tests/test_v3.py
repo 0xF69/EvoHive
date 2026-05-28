@@ -80,11 +80,12 @@ async def test_swiss_tournament_two_solutions():
     sol_a = Solution(content="solution A is great")
     sol_b = Solution(content="solution B is mediocre")
 
-    # Mock pairwise_compare to always pick A as winner
-    with patch("evohive.engine.swiss_tournament.pairwise_compare") as mock_compare:
+    # Mock blind jury compare to always pick A as winner
+    with patch("evohive.engine.swiss_tournament.pairwise_jury_compare") as mock_compare:
         mock_compare.return_value = {
             "winner_id": sol_a.id,
             "loser_id": sol_b.id,
+            "is_tie": False,
             "reason": "A is better",
             "confidence": 0.8,
         }
@@ -931,13 +932,17 @@ def test_truncate_history_content_truncation():
 
 # ═══ Pairwise Judge Debias Tests ═══
 
-from evohive.engine.pairwise_judge import pairwise_compare
+from evohive.engine.pairwise_judge import (
+    apply_pairwise_result_to_elo,
+    pairwise_compare,
+    pairwise_jury_compare,
+)
 from evohive.models import Solution
 
 
 @pytest.mark.asyncio
 async def test_pairwise_compare_debias():
-    """Debias mode should call LLM twice (A-B and B-A)."""
+    """Debias mode should use private odd-numbered ballots."""
     mock_response = json.dumps({"winner": "A", "reason": "better", "confidence": 0.8})
     sol_a = Solution(id="a", content="Solution Alpha", fitness=0.5)
     sol_b = Solution(id="b", content="Solution Beta", fitness=0.5)
@@ -952,6 +957,8 @@ async def test_pairwise_compare_debias():
         )
     assert "winner_id" in result
     assert "confidence" in result
+    assert sum(result["vote_counts"].values()) == 3
+    assert result["phase"] in {"initial", "revote"}
 
 
 @pytest.mark.asyncio
@@ -970,6 +977,77 @@ async def test_pairwise_compare_no_debias():
             debias=False,
         )
     assert "winner_id" in result
+
+
+@pytest.mark.asyncio
+async def test_pairwise_compare_private_majority_has_no_tie():
+    """Contradictory private votes should resolve through majority."""
+    sol_a = Solution(id="a", content="Solution Alpha", fitness=0.5)
+    sol_b = Solution(id="b", content="Solution Beta", fitness=0.5)
+    responses = [
+        json.dumps({"winner": "A", "reason": "first pass", "confidence": 0.8}),
+        json.dumps({"winner": "A", "reason": "reversed pass", "confidence": 0.8}),
+        json.dumps({"winner": "B", "reason": "third pass", "confidence": 0.7}),
+        json.dumps({"challenge": "A misses an execution risk", "key_risk": "execution"}),
+        json.dumps({"winner": "A", "reason": "revote pass", "confidence": 0.8}),
+        json.dumps({"winner": "B", "reason": "revote reversed", "confidence": 0.7}),
+        json.dumps({"winner": "A", "reason": "revote final", "confidence": 0.8}),
+    ]
+    with patch("evohive.engine.pairwise_judge.call_llm", new_callable=AsyncMock, side_effect=responses):
+        result = await pairwise_compare(
+            sol_a=sol_a,
+            sol_b=sol_b,
+            problem="test problem",
+            model="test/model",
+            dimensions_text="quality",
+            debias=True,
+        )
+
+    assert result["is_tie"] is False
+    assert result["winner_id"] in {"a", "b"}
+    assert result["phase"] == "revote"
+    assert sum(result["vote_counts"].values()) == 3
+    assert sum(result["initial_vote_counts"].values()) == 3
+    assert sum(result["revote_counts"].values()) == 3
+    assert result["challenge_report"]["challenge"]
+
+
+@pytest.mark.asyncio
+async def test_pairwise_jury_high_consensus_skips_challenge():
+    sol_a = Solution(id="a", content="Solution Alpha", fitness=0.5)
+    sol_b = Solution(id="b", content="Solution Beta", fitness=0.5)
+    responses = [
+        json.dumps({"winner": "A", "reason": "vote 1", "confidence": 0.8}),
+        json.dumps({"winner": "B", "reason": "vote 2", "confidence": 0.8}),
+        json.dumps({"winner": "A", "reason": "vote 3", "confidence": 0.8}),
+    ]
+    with patch("evohive.engine.pairwise_judge.call_llm", new_callable=AsyncMock, side_effect=responses) as mock_call:
+        result = await pairwise_jury_compare(
+            sol_a=sol_a,
+            sol_b=sol_b,
+            problem="test problem",
+            judge_models=["m1", "m2", "m3"],
+            dimensions_text="quality",
+        )
+
+    assert result["phase"] == "initial"
+    assert result["consensus"] == "high"
+    assert mock_call.call_count == 3
+
+
+def test_apply_pairwise_result_to_elo_handles_majority_winner():
+    ratings = {"a": 1600.0, "b": 1400.0}
+    apply_pairwise_result_to_elo(
+        ratings,
+        {
+            "is_tie": False,
+            "winner_id": "b",
+            "loser_id": "a",
+        },
+    )
+
+    assert ratings["a"] < 1600.0
+    assert ratings["b"] > 1400.0
 
 
 # ═══ Configurable Memory Window Tests ═══

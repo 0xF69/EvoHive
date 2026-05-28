@@ -13,3 +13,6 @@ class Thinker(BaseModel):
     id: str
     dna: ThinkerDNA
     model: str = "deepseek/deepseek-chat"
+    role_id: str = ""
+    role_weight: float = 0.0
+    role_confidence: float = 0.5

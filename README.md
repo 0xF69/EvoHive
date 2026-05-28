@@ -133,6 +133,59 @@ evohive evolve \
 evohive judge-test -p "你的问题" --rounds 5
 ```
 
+### 准确率与胜率 Benchmark
+
+EvoHive 不直接宣称一个不可复现的“总准确率”。当前版本提供 benchmark runner，用同一批题对比 baseline 单模型和 EvoHive，并同时记录准确率、相对胜率、claim 支持率、成本和耗时。
+
+数据集支持 JSON / JSONL:
+
+```json
+[
+  {
+    "id": "fact_001",
+    "category": "fact",
+    "question": "法国的首都是哪里？",
+    "gold_answer": "巴黎",
+    "scoring": "contains"
+  }
+]
+```
+
+运行:
+
+```bash
+evohive benchmark run datasets/mixed.jsonl \
+  --mode fast \
+  --population 6 \
+  --generations 1 \
+  --token-budget-control strict
+```
+
+报告会写入 `evohive_benchmarks/`，包含:
+
+- `baseline_accuracy` / `evohive_accuracy`
+- `evohive_win_rate` / `baseline_win_rate`
+- `avg_claim_support_rate`
+- `avg_evohive_cost` / `avg_baseline_cost`
+- `avg_evohive_latency_sec` / `avg_baseline_latency_sec`
+- `safety_gate_counts`
+
+### 阶段性自我审计
+
+开发期每完成一个阶段，建议跑一次自我审计，专门检查占位能力、mock 自动兜底、空 package、README 测试数量过期、本地运行产物和未提交改动。
+
+```bash
+evohive audit run --stage "role-planning-finished"
+
+# 保存 Markdown 报告
+evohive audit run --stage "release-check" -o evohive_audit.md
+
+# CI 或收尾时可以让 warning 也失败
+evohive audit run --stage "release-check" --fail-on warn
+```
+
+这个审计不是替代测试。测试负责证明功能正常，自审负责提醒“项目里有没有假功能、旧包袱、过期说明和容易误导用户的东西”。
+
 ### Python SDK
 
 ```python
@@ -212,6 +265,7 @@ evohive/
 │   ├── debate.py             # 辩论淘汰赛
 │   ├── pressure_test.py      # 极端压力测试
 │   ├── tool_refine.py        # 多章节工具增强扩写
+│   ├── self_audit.py         # 阶段性自我审计
 │   ├── baseline.py           # 基线对照
 │   └── dialogue.py           # 交互对话
 ├── models/                   # Pydantic数据模型
@@ -219,7 +273,7 @@ evohive/
 ├── llm/
 │   ├── provider.py           # LiteLLM封装 + 断路器 + 自动降级
 │   └── model_registry.py     # 30+模型定义与自动检测
-└── tests/                    # 测试套件 (94 tests)
+└── tests/                    # 测试套件 (160+ tests)
 ```
 
 ---

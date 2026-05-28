@@ -88,6 +88,9 @@ async def crossover_pair(
         generation=generation,
         parent_a_id=parent_a.id,
         parent_b_id=parent_b.id,
+        role_id="+".join(filter(None, [parent_a.role_id, parent_b.role_id])) or None,
+        role_weight=max(parent_a.role_weight or 0.0, parent_b.role_weight or 0.0) or None,
+        role_confidence=max(parent_a.role_confidence or 0.0, parent_b.role_confidence or 0.0) or None,
         gene_record=GeneRecord(
             from_parent_a=selected_a,
             from_parent_b=selected_b,

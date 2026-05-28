@@ -78,6 +78,9 @@ from evohive.engine.token_budget import (
 )
 from evohive.engine.trajectory import TrajectoryLog
 from evohive.engine.trajectory_replay import build_trajectory_replay
+from evohive.engine.safety_gate import build_safety_gate
+from evohive.engine.role_planner import build_thinkers_from_role_plan, plan_roles
+from evohive.engine.role_memory import append_role_memory
 from evohive.engine.verification import build_verification_report
 
 _logger = get_logger("evohive.engine.evolution")
@@ -545,7 +548,37 @@ async def run_evolution(
         else:
             # ══ 传统 Thinker 模式 ══
             _cost_phase("initialization")
-            if len(thinker_models) > 1:
+            if config.enable_role_planning:
+                planner_model = config.role_planner_model or config.judge_model or thinker_models[0]
+                _log(f"自适应角色编队: 使用 {planner_model} 规划专家结构...")
+                run.role_plan = await plan_roles(
+                    config.problem,
+                    model=planner_model,
+                    population_size=config.population_size,
+                    memory_path=config.role_memory_path,
+                )
+                thinkers = build_thinkers_from_role_plan(
+                    problem=config.problem,
+                    role_plan=run.role_plan,
+                    population_size=config.population_size,
+                    models=thinker_models,
+                )
+                if len(thinkers) < config.population_size:
+                    n_missing = config.population_size - len(thinkers)
+                    thinkers.extend(await generate_thinkers(config.problem, n_missing, thinker_models[0]))
+                run.total_api_calls += 1
+                trajectory.record(
+                    phase="role_planning",
+                    actor=planner_model,
+                    action="plan_adaptive_roles",
+                    input_summary=f"population={config.population_size}",
+                    output_summary=(
+                        f"scenario={run.role_plan.get('scenario')}, "
+                        f"roles={len(run.role_plan.get('roles', []))}"
+                    ),
+                    metrics=run.role_plan,
+                )
+            elif len(thinker_models) > 1:
                 from collections import Counter
                 model_counts = Counter(thinker_models)
                 model_assignments = list(model_counts.items())
@@ -1229,6 +1262,14 @@ async def run_evolution(
         ),
         metrics=run.claim_verification_report.get("summary", {}),
     )
+    run.safety_gate = build_safety_gate(run.claim_verification_report)
+    trajectory.record(
+        phase="safety_gate",
+        actor="safety_gate",
+        action="evaluate_final_answer_trust",
+        output_summary=f"status={run.safety_gate.get('status', 'warn')}",
+        metrics=run.safety_gate,
+    )
     run.answer_graph = build_answer_graph(
         problem=config.problem,
         final_answer=run.refined_top_solution,
@@ -1325,6 +1366,39 @@ async def run_evolution(
               total_cost=run.estimated_cost,
               total_calls=run.total_api_calls,
               budget_limit=budget_limit)
+
+    if config.enable_role_planning and run.role_plan:
+        try:
+            evolution_won = run.quality_comparison.get("winner") == "evolution"
+            comparison_confidence = float(run.quality_comparison.get("confidence", 0.0) or 0.0)
+            safety_status = run.safety_gate.get("status", "warn")
+            safety_bonus = {"pass": 0.2, "warn": 0.0, "fail": -0.2}.get(safety_status, 0.0)
+            top_fitness = float(population[0].fitness if population else 0.0)
+            claim_support = float(run.safety_gate.get("support_rate", 0.0) or 0.0)
+            quality_score = max(0.0, min(
+                1.0,
+                top_fitness * 0.45
+                + claim_support * 0.25
+                + (comparison_confidence if evolution_won else 0.0) * 0.2
+                + safety_bonus,
+            ))
+            append_role_memory(
+                path=config.role_memory_path,
+                problem=config.problem,
+                role_plan=run.role_plan,
+                outcome={
+                    "run_id": run.id,
+                    "quality_score": round(quality_score, 4),
+                    "top_fitness": round(top_fitness, 4),
+                    "claim_support_rate": claim_support,
+                    "safety_gate": safety_status,
+                    "quality_comparison": run.quality_comparison,
+                    "estimated_cost": run.estimated_cost,
+                    "total_api_calls": run.total_api_calls,
+                },
+            )
+        except Exception as e:
+            _log(f"角色记忆写入失败: {e}")
 
     _emit(evt.RUN_COMPLETE, "complete",
           total_api_calls=run.total_api_calls,

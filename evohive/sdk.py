@@ -121,6 +121,11 @@ class EvolutionResult:
         return self._run.claim_verification_report
 
     @property
+    def safety_gate(self) -> dict:
+        """Final answer trust gate built from claim verification signals."""
+        return self._run.safety_gate
+
+    @property
     def claims(self) -> list[dict]:
         """Extracted claims from the verification report."""
         return self._run.verification_report.get("claims", [])
@@ -173,6 +178,9 @@ async def evolve(
     budget_limit: Optional[float] = None,
     token_budget_control: str = "off",
     token_budget_multiplier: float = 1.0,
+    enable_role_planning: bool = False,
+    role_planner_model: str = "",
+    role_memory_path: str = "evohive_role_memory.jsonl",
     thinker_model: str = "deepseek/deepseek-chat",
     judge_model: str = "deepseek/deepseek-chat",
     save_results: bool = True,
@@ -195,6 +203,11 @@ async def evolve(
             Off keeps full-quality behavior; strict favors low latency/cost.
         token_budget_multiplier: Advanced budget scale factor. Values below
             1.0 are cheaper/tighter; values above 1.0 allow more tokens.
+        enable_role_planning: Use Adaptive Role Planner to compose the
+            Thinker team from a validated role registry.
+        role_planner_model: Optional model for the role planner. Defaults to
+            judge_model when empty.
+        role_memory_path: JSONL memory path for historical role plans.
         thinker_model: Model for generating solutions.
         judge_model: Model for evaluating solutions.
         save_results: Whether to save results to disk.
@@ -229,6 +242,9 @@ async def evolve(
         token_budget_control=token_budget_control,
         token_budget_multiplier=token_budget_multiplier,
         enable_token_budget_control=budget_control_enabled,
+        enable_role_planning=enable_role_planning,
+        role_planner_model=role_planner_model,
+        role_memory_path=role_memory_path,
         thinker_model=thinker_model,
         judge_model=judge_model,
     )

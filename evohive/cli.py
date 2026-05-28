@@ -106,6 +106,10 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+benchmark_app = typer.Typer(help="运行准确率、胜率、成本和安全门 benchmark")
+audit_app = typer.Typer(help="开发期自我审计，阶段收尾时检查假功能、占位代码和项目卫生")
+app.add_typer(benchmark_app, name="benchmark")
+app.add_typer(audit_app, name="audit")
 
 
 def _parse_judges(judges_str: str) -> list[dict]:
@@ -168,6 +172,9 @@ def evolve(
     no_swarm: bool = typer.Option(False, "--no-swarm", help="禁用Swarm层"),
     swarm_count: int = typer.Option(500, "--swarm-count", help="Swarm种子数量"),
     no_search: bool = typer.Option(False, "--no-search", help="禁用Web搜索"),
+    role_planning: bool = typer.Option(False, "--role-planning/--no-role-planning", help="启用自适应角色编队"),
+    role_planner_model: str = typer.Option("", "--role-planner-model", help="角色编队规划模型，默认使用Judge模型"),
+    role_memory_path: str = typer.Option("evohive_role_memory.jsonl", "--role-memory-path", help="角色编队记忆JSONL路径"),
     budget: float = typer.Option(0.0, "--budget", "-b", help="预算上限(USD), 0=不限制"),
     save: bool = typer.Option(True, "--save/--no-save", help="自动保存结果到文件"),
     output_dir: str = typer.Option("evohive_results", "--output-dir", help="结果保存目录"),
@@ -235,6 +242,9 @@ def evolve(
         swarm_count=swarm_count,
         enable_web_search=not no_search,
         enable_swiss_tournament=True,
+        enable_role_planning=role_planning,
+        role_planner_model=role_planner_model,
+        role_memory_path=role_memory_path,
     )
 
     if mode == "fast":
@@ -271,6 +281,8 @@ def evolve(
         features_on.append("辩论淘汰赛")
     if config.enable_pressure_test:
         features_on.append("压力测试")
+    if config.enable_role_planning:
+        features_on.append("自适应角色编队")
 
     jm_display = ", ".join(judge_models_list) if judge_models_list else judge_model
     tm_display = ", ".join(sorted(set(thinker_models_list))) if thinker_models_list else thinker_model
@@ -708,6 +720,171 @@ def judge_test(
         title="[bold]测试结果[/bold]",
         border_style=border,
     ))
+
+
+@benchmark_app.command("run")
+def benchmark_run(
+    dataset: str = typer.Argument(..., help="JSON/JSONL benchmark 数据集路径"),
+    mode: str = typer.Option("fast", "--mode", "-m", help="EvoHive 运行模式: fast 或 deep"),
+    population: int = typer.Option(6, "--population", "-n", help="EvoHive 种群大小"),
+    generations: int = typer.Option(1, "--generations", "-g", help="EvoHive 进化代数"),
+    thinker_model: str = typer.Option("deepseek/deepseek-chat", "--thinker-model", help="Thinker / baseline 模型"),
+    judge_model: str = typer.Option("deepseek/deepseek-chat", "--judge-model", help="Judge 模型"),
+    max_items: int = typer.Option(0, "--max-items", help="最多测试多少题，0 表示全部"),
+    no_pairwise: bool = typer.Option(False, "--no-pairwise", help="不跑 baseline vs EvoHive pairwise 对比"),
+    enable_search: bool = typer.Option(False, "--search/--no-search", help="benchmark 默认关闭搜索，开启会更慢更贵"),
+    token_budget_control: str = typer.Option("strict", "--token-budget-control", help="off | auto | relaxed | strict"),
+    output_dir: str = typer.Option("evohive_benchmarks", "--output-dir", help="benchmark 报告目录"),
+):
+    """跑准确率 benchmark，并输出可复现报告。"""
+    from evohive.engine.benchmark import run_benchmark
+
+    dimensions = [
+        {"name": "correctness", "weight": 0.45, "description": "答案是否正确"},
+        {"name": "reasoning", "weight": 0.25, "description": "推理是否可靠"},
+        {"name": "specificity", "weight": 0.2, "description": "是否具体有用"},
+        {"name": "risk_control", "weight": 0.1, "description": "是否避免无证据断言"},
+    ]
+    budget_enabled = token_budget_control.strip().lower() not in {"", "off", "false", "none"}
+    config = EvolutionConfig(
+        problem="benchmark placeholder",
+        population_size=population,
+        generations=generations,
+        mode=mode,
+        thinker_model=thinker_model,
+        judge_model=judge_model,
+        judge_models=[judge_model],
+        thinker_models=[thinker_model],
+        judge_dimensions=dimensions,
+        enable_swarm=False,
+        enable_web_search=enable_search,
+        enable_debate=False,
+        enable_pressure_test=False,
+        enable_red_team=False,
+        enable_claim_search_verification=enable_search,
+        token_budget_control=token_budget_control,
+        enable_token_budget_control=budget_enabled,
+        enable_swiss_tournament=True,
+    )
+
+    console.print(Panel(
+        f"[bold]Dataset:[/bold] {dataset}\n"
+        f"[bold]Mode:[/bold] {mode}\n"
+        f"[bold]Population:[/bold] {population}\n"
+        f"[bold]Generations:[/bold] {generations}\n"
+        f"[bold]Thinker/Baseline:[/bold] {thinker_model}\n"
+        f"[bold]Judge:[/bold] {judge_model}",
+        title="[bold cyan]EvoHive Benchmark[/bold cyan]",
+        border_style="cyan",
+    ))
+
+    report = asyncio.run(run_benchmark(
+        dataset_path=dataset,
+        base_config=config,
+        baseline_model=thinker_model,
+        judge_model=judge_model,
+        compare_with_judge=not no_pairwise,
+        max_items=max_items if max_items > 0 else None,
+        save_results=True,
+        output_dir=output_dir,
+    ))
+
+    summary = report.summary
+    table = Table(title="Benchmark Summary")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="green")
+    rows = [
+        ("Completed", f"{summary.get('completed_items', 0)} / {summary.get('total_items', 0)}"),
+        ("Scored", str(summary.get("scored_items", 0))),
+        ("EvoHive Accuracy", _format_rate_cli(summary.get("evohive_accuracy"))),
+        ("Baseline Accuracy", _format_rate_cli(summary.get("baseline_accuracy"))),
+        ("EvoHive Win Rate", _format_rate_cli(summary.get("evohive_win_rate"))),
+        ("Claim Support", _format_rate_cli(summary.get("avg_claim_support_rate"))),
+        ("Avg EvoHive Cost", f"${summary.get('avg_evohive_cost', 0.0):.6f}"),
+        ("Avg Baseline Cost", f"${summary.get('avg_baseline_cost', 0.0):.6f}"),
+        ("Avg EvoHive Latency", f"{summary.get('avg_evohive_latency_sec', 0.0):.2f}s"),
+        ("Avg Baseline Latency", f"{summary.get('avg_baseline_latency_sec', 0.0):.2f}s"),
+    ]
+    for name, value in rows:
+        table.add_row(name, value)
+    console.print(table)
+    console.print(f"[dim]报告已保存至: {output_dir}/{report.id}.json 和 .md[/dim]")
+
+
+@audit_app.command("run")
+def audit_run(
+    stage: str = typer.Option("manual", "--stage", "-s", help="本次审计对应的阶段名称"),
+    output: str = typer.Option("", "--output", "-o", help="可选报告输出路径，支持 .json 或 .md"),
+    format: str = typer.Option("table", "--format", "-f", help="table | json | markdown"),
+    no_git: bool = typer.Option(False, "--no-git", help="不检查 git 工作区状态"),
+    fail_on: str = typer.Option("error", "--fail-on", help="info | warn | error；达到该等级时命令返回非零"),
+):
+    """阶段性自我审计：检查占位能力、mock 自动兜底、空包和过期文档。"""
+    from evohive.engine.self_audit import SEVERITY_ORDER, run_self_audit
+
+    fail_on = fail_on.strip().lower()
+    if fail_on not in SEVERITY_ORDER:
+        raise typer.BadParameter("fail-on must be one of: info, warn, error")
+
+    report = run_self_audit(Path.cwd(), stage=stage, include_git=not no_git)
+    fmt = format.strip().lower()
+
+    if fmt == "json":
+        console.print(report.to_json())
+    elif fmt in {"markdown", "md"}:
+        console.print(report.to_markdown())
+    else:
+        title_style = {"pass": "green", "warn": "yellow", "fail": "red"}[report.status]
+        console.print(Panel(
+            f"[bold]Stage:[/bold] {report.stage}\n"
+            f"[bold]Status:[/bold] {report.status}\n"
+            f"[bold]Errors:[/bold] {report.summary['error']}  "
+            f"[bold]Warnings:[/bold] {report.summary['warn']}  "
+            f"[bold]Info:[/bold] {report.summary['info']}",
+            title=f"[bold {title_style}]EvoHive Self Audit[/bold {title_style}]",
+            border_style=title_style,
+        ))
+
+        if report.findings:
+            table = Table(title="Findings")
+            table.add_column("Severity", style="bold")
+            table.add_column("ID", style="cyan")
+            table.add_column("Location", style="yellow")
+            table.add_column("Issue", style="white")
+            table.add_column("Fix", style="green")
+            for finding in report.findings:
+                location = finding.path
+                if finding.line:
+                    location = f"{location}:{finding.line}"
+                sev_style = {"error": "red", "warn": "yellow", "info": "dim"}.get(finding.severity, "white")
+                table.add_row(
+                    f"[{sev_style}]{finding.severity}[/{sev_style}]",
+                    finding.id,
+                    location or "project",
+                    finding.title,
+                    finding.recommendation,
+                )
+            console.print(table)
+        else:
+            console.print("[green]没有发现阶段性卫生问题。[/green]")
+
+    if output:
+        output_path = Path(output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        if output_path.suffix.lower() == ".json":
+            output_path.write_text(report.to_json() + "\n", encoding="utf-8")
+        else:
+            output_path.write_text(report.to_markdown(), encoding="utf-8")
+        console.print(f"[dim]审计报告已保存至: {output_path}[/dim]")
+
+    if report.has_severity_at_least(fail_on):
+        raise typer.Exit(1)
+
+
+def _format_rate_cli(value) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value) * 100:.1f}%"
 
 
 if __name__ == "__main__":

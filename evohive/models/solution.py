@@ -16,6 +16,9 @@ class Solution(BaseModel):
     content: str = ""
     generation: int = 0
     thinker_id: Optional[str] = None
+    role_id: Optional[str] = None
+    role_weight: Optional[float] = None
+    role_confidence: Optional[float] = None
     parent_a_id: Optional[str] = None
     parent_b_id: Optional[str] = None
     gene_record: Optional[GeneRecord] = None

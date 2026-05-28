@@ -151,6 +151,9 @@ async def generate_initial_solutions(
             content=content,
             generation=0,
             thinker_id=thinker.id,
+            role_id=thinker.role_id or None,
+            role_weight=thinker.role_weight or None,
+            role_confidence=thinker.role_confidence,
         )
         solutions.append(solution)
 
