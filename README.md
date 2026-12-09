@@ -138,6 +138,8 @@ evohive judge-test -p "你的问题" --rounds 5
 
 ### 准确率与胜率 Benchmark
 
+可用 [5 题冒烟样例](examples/benchmark/README.md) 核对评估链路。样例不是效果评测；运行 CLI 需要模型配置，会调用相应模型服务。
+
 EvoHive 不直接宣称一个不可复现的“总准确率”。当前版本提供 benchmark runner，用同一批题对比 baseline 单模型和 EvoHive，并同时记录准确率、相对胜率、claim 支持率、成本和耗时。
 
 数据集支持 JSON / JSONL:
@@ -157,7 +159,7 @@ EvoHive 不直接宣称一个不可复现的“总准确率”。当前版本提
 运行:
 
 ```bash
-evohive benchmark run path/to/eval.jsonl \
+evohive benchmark run examples/benchmark/smoke.jsonl \
   --mode fast \
   --population 6 \
   --generations 1 \

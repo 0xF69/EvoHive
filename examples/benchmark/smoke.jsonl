@@ -1,0 +1,5 @@
+{"id":"exact-context","question":"Which term means information supplied in the current prompt: context or training? Reply with one word only.","gold_answer":"context","scoring":"exact_match"}
+{"id":"exact-queue","question":"Which queue discipline serves the earliest arrival first: FIFO or LIFO? Reply with only the acronym.","gold_answer":"FIFO","scoring":"exact_match"}
+{"id":"number-cost","question":"Three calls cost 0.12 each. What is the total cost? Reply with the number only.","gold_answer":"0.36","scoring":"numeric","metadata":{"relative_tolerance":0.001}}
+{"id":"number-latency","question":"Two sequential stages take 60 ms and 95 ms. Without other overhead, what is total latency in milliseconds? Reply with the number only.","gold_answer":"155","scoring":"numeric","metadata":{"relative_tolerance":0.001}}
+{"id":"tradeoff","question":"A document extraction pipeline has a strict cost budget, low tolerance for fabricated fields, and frequent retryable failures. Compare a fixed-model pipeline with a model-routing pipeline, and propose a bounded rollout.","scoring":"llm_judge"}
