@@ -1,12 +1,13 @@
-# EvoHive — Evolutionary Answer Engine
+# EvoHive｜多模型答案评估与复盘引擎
 
-EvoHive 是一个可进化、可验证、可控成本、可复盘的多模型答案引擎。
+EvoHive 面向需要把多个 AI 方案放在一起比较的研究和工程任务。给它一个问题，多个模型先各自提出答案，再按同一套标准评审。运行结果会记录答案如何被筛选、哪些结论需要补证据，以及花了多少调用成本。
 
-它不是让一个大模型直接给出一次回答，而是把同一个问题拆成多条候选答案路径，让多个 Thinker 生成方案，再经过评审、选择、交叉、变异、验证和预算控制，最终产出一个更可靠、可追踪的结果。
+A multi-model answer engine for generating, ranking, and reviewing candidate answers with traceable runs and explicit budgets.
 
-适合处理单次 LLM 回答容易浅、容易偏、难以验证的问题，例如产品策略、代码方案、研究分析、决策推演和复杂执行计划。
+## 从哪里看
 
----
+- 想了解工作方式：先看下方「答案进化引擎」和「可验证输出」。
+- 想体验：从快速模式开始，需要至少一个由你配置的模型服务。仓库提供对照评估入口，但没有承诺固定的质量提升或成本。
 
 ## 当前核心能力
 
@@ -154,7 +155,7 @@ EvoHive 不直接宣称一个不可复现的“总准确率”。当前版本提
 运行:
 
 ```bash
-evohive benchmark run datasets/mixed.jsonl \
+evohive benchmark run path/to/eval.jsonl \
   --mode fast \
   --population 6 \
   --generations 1 \
